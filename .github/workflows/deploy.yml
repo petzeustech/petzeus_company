@@ -1,0 +1,66 @@
+# ========================================================
+# Continuous Deployment Workflow — PETZEUSTECH Full-Stack
+# Deploys automatically on every push to main via Docker
+# Target: petzeustech.com | VPS IP: 162.35.162.28
+# ========================================================
+
+name: PETZEUSTECH Continuous Deployment
+
+on:
+  push:
+    branches:
+      - main
+
+jobs:
+  build_and_deploy:
+    name: Build, Lint & Deploy (Docker)
+    runs-on: ubuntu-latest
+    env:
+      VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+      VPS_PASSWORD: ${{ secrets.VPS_PASSWORD }}
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install Dependencies
+        run: npm ci || npm install
+
+      - name: Run TypeScript Checks
+        run: npm run lint
+
+      - name: Compile Production Build
+        run: npm run build
+
+      - name: Deploy to VPS via SSH
+        if: ${{ env.VPS_SSH_KEY != '' || env.VPS_PASSWORD != '' }}
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.VPS_HOST || '162.35.162.28' }}
+          username: ${{ secrets.VPS_USER || 'root' }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          password: ${{ secrets.VPS_PASSWORD }}
+          port: ${{ secrets.VPS_PORT || 22 }}
+          script: |
+            set -e
+            cd /opt/petzeustech
+            chmod +x deploy.sh setup-vps.sh enable-ssl.sh
+            ./deploy.sh
+
+      - name: Post-Build Notice
+        if: ${{ env.VPS_SSH_KEY == '' && env.VPS_PASSWORD == '' }}
+        run: |
+          echo "================================================================"
+          echo " Build and TypeScript checks PASSED!"
+          echo " To enable auto-deploy to 162.35.162.28 (petzeustech.com):"
+          echo " GitHub > Settings > Secrets and variables > Actions"
+          echo " Recommended secrets:"
+          echo "   VPS_HOST     = 162.35.162.28"
+          echo "   VPS_USER     = root"
+          echo "   VPS_SSH_KEY  = <your private SSH key>"
+          echo "================================================================"
